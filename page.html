@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Генератор ипотечных договоров</title>
+  <style>
+    :root { --primary: #2563eb; --primary-hover: #1d4ed8; --danger: #ef4444; --bg: #f3f4f6; --text: #111; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .card { background: white; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); width: 100%; max-width: 440px; }
+    h1 { text-align: center; margin-bottom: 1.2rem; font-size: 1.4rem; color: var(--text); }
+    input, select, textarea { width: 100%; padding: 0.75rem; margin-bottom: 1rem; border: 1px solid #d1d5db; border-radius: 6px; font-size: 1rem; transition: 0.2s; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37,99,235,0.2); }
+    button { width: 100%; padding: 0.8rem; background: var(--primary); color: white; border: none; border-radius: 6px; font-size: 1rem; cursor: pointer; transition: 0.2s; font-weight: 500; }
+    button:hover { background: var(--primary-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .link { color: var(--primary); cursor: pointer; text-align: center; display: block; margin-top: 0.5rem; font-size: 0.9rem; }
+    .link:hover { text-decoration: underline; }
+    .hidden { display: none; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+    .logout-btn { background: none; color: var(--danger); padding: 0.5rem 0; width: auto; font-size: 0.9rem; }
+    .logout-btn:hover { background: none; text-decoration: underline; }
+    .info { background: #f8fafc; padding: 0.8rem; border-radius: 6px; margin-bottom: 1rem; font-size: 0.9rem; color: #475569; border: 1px solid #e2e8f0; }
+    .note { font-size: 0.8rem; color: #6b7280; margin-top: -0.5rem; margin-bottom: 1rem; display: block; }
+  </style>
+</head>
+<body>
+
+  <!-- ЭКРАН АВТОРИЗАЦИИ -->
+  <div id="auth-screen" class="card">
+    <h1 id="auth-title">Вход в систему</h1>
+    <form id="auth-form">
+      <input type="text" id="name-input" placeholder="ФИО" style="display: none;" autocomplete="off">
+      <input type="email" id="email-input" placeholder="Email" required autocomplete="email">
+      <input type="password" id="pass-input" placeholder="Пароль" required autocomplete="current-password">
+      <button type="submit" id="auth-btn">Войти</button>
+    </form>
+    <span class="link" id="toggle-auth">Нет аккаунта? Зарегистрироваться</span>
+  </div>
+
+  <!-- ЭКРАН ЛИЧНОГО КАБИНЕТА -->
+  <div id="dashboard-screen" class="card hidden">
+    <div class="header">
+      <h1>Личный кабинет</h1>
+      <button type="button" id="logout-btn" class="logout-btn">Выйти</button>
+    </div>
+    <div class="info" id="user-info">Загрузка...</div>
+    
+    <form id="contract-form">
+      <label style="display:block; margin-bottom:0.3rem; font-weight:500;">Выберите тариф:</label>
+      <select id="tariff-select">
+        <option value="">-- Не выбрано --</option>
+        <option value="basic">Базовый (15 000 ₽)</option>
+        <option value="standard">Стандарт (25 000 ₽)</option>
+        <option value="premium">Премиум (45 000 ₽)</option>
+      </select>
+
+      <label style="display:block; margin-bottom:0.3rem; font-weight:500;">Дополнительные условия:</label>
+      <textarea id="conditions-input" rows="3" placeholder="Например: ускоренная обработка, сопровождение в банке-партнере..."></textarea>
+      <span class="note">Договор будет сохранён в формате .txt</span>
+
+      <button type="button" id="download-btn">📄 Скачать договор (TXT)</button>
+    </form>
+  </div>
+
+  <script>
+    // === КОНФИГУРАЦИЯ ===
+    const TARIFFS = {
+      basic: { name: 'Базовый', price: 15000 },
+      standard: { name: 'Стандарт', price: 25000 },
+      premium: { name: 'Премиум', price: 45000 }
+    };
+
+    // === ЭЛЕМЕНТЫ DOM ===
+    const authScreen = document.getElementById('auth-screen');
+    const dashboardScreen = document.getElementById('dashboard-screen');
+    const authForm = document.getElementById('auth-form');
+    const authTitle = document.getElementById('auth-title');
+    const nameInput = document.getElementById('name-input');
+    const emailInput = document.getElementById('email-input');
+    const passInput = document.getElementById('pass-input');
+    const authBtn = document.getElementById('auth-btn');
+    const toggleAuth = document.getElementById('toggle-auth');
+    const userInfo = document.getElementById('user-info');
+    const tariffSelect = document.getElementById('tariff-select');
+    const conditionsInput = document.getElementById('conditions-input');
+    const downloadBtn = document.getElementById('download-btn');
+    const logoutBtn = document.getElementById('logout-btn');
+
+    let isLogin = true;
+
+    // === ИНИЦИАЛИЗАЦИЯ ===
+    function init() {
+      const currentUser = localStorage.getItem('currentUser');
+      if (currentUser) {
+        const users = JSON.parse(localStorage.getItem('users') || '{}');
+        if (users[currentUser]) {
+          showDashboard(users[currentUser].name, currentUser);
+        } else {
+          localStorage.removeItem('currentUser');
+        }
+      }
+    }
+
+    function showDashboard(name, email) {
+      authScreen.classList.add('hidden');
+      dashboardScreen.classList.remove('hidden');
+      userInfo.textContent = `👤 ${name} | 📧 ${email}`;
+    }
+
+    function showAuth() {
+      authScreen.classList.remove('hidden');
+      dashboardScreen.classList.add('hidden');
+      emailInput.value = '';
+      passInput.value = '';
+      nameInput.value = '';
+      tariffSelect.value = '';
+      conditionsInput.value = '';
+    }
+
+    // === АВТОРИЗАЦИЯ ===
+    toggleAuth.addEventListener('click', () => {
+      isLogin = !isLogin;
+      authTitle.textContent = isLogin ? 'Вход в систему' : 'Регистрация';
+      nameInput.style.display = isLogin ? 'none' : 'block';
+      nameInput.required = !isLogin;
+      authBtn.textContent = isLogin ? 'Войти' : 'Создать аккаунт';
+      toggleAuth.textContent = isLogin ? 'Нет аккаунта? Зарегистрироваться' : 'Уже есть аккаунт? Войти';
+    });
+
+    authForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const email = emailInput.value.trim();
+      const pass = passInput.value;
+      const name = nameInput.value.trim();
+      const users = JSON.parse(localStorage.getItem('users') || '{}');
+
+      if (isLogin) {
+        if (users[email] && users[email].password === pass) {
+          localStorage.setItem('currentUser', email);
+          showDashboard(users[email].name, email);
+        } else {
+          alert('❌ Неверный email или пароль');
+        }
+      } else {
+        if (users[email]) { alert('⚠️ Email уже занят'); return; }
+        users[email] = { password: pass, name };
+        localStorage.setItem('users', JSON.stringify(users));
+        localStorage.setItem('currentUser', email);
+        showDashboard(name, email);
+      }
+    });
+
+    logoutBtn.addEventListener('click', () => {
+      localStorage.removeItem('currentUser');
+      showAuth();
+    });
+
+    // === ГЕНЕРАЦИЯ TXT ===
+    downloadBtn.addEventListener('click', () => {
+      const tariffId = tariffSelect.value;
+      if (!tariffId) { alert('⚠️ Пожалуйста, выберите тариф'); return; }
+
+      downloadBtn.disabled = true;
+      downloadBtn.textContent = '⏳ Подготовка...';
+
+      const currentUser = localStorage.getItem('currentUser');
+      const users = JSON.parse(localStorage.getItem('users') || '{}');
+      const userName = users[currentUser]?.name || 'Заказчик';
+      const tariff = TARIFFS[tariffId];
+      const conditions = conditionsInput.value.trim() || 'Дополнительные условия не предусмотрены.';
+      const contractId = 'MRT-' + Math.random().toString(36).slice(2, 10).toUpperCase();
+      const date = new Date().toLocaleDateString('ru-RU');
+
+      // Формируем текст договора
+      const contractText = `
+ДОГОВОР ОКАЗАНИЯ УСЛУГ ПО ИПОТЕЧНОМУ КРЕДИТОВАНИЮ
+№ ${contractId} | Дата заключения: ${date}
+
+1. СТОРОНЫ ДОГОВОРА
+   Заказчик: ${userName}
+   Исполнитель: ИП Петров А.В. (ИНН 7701234567, ОГРНИП 319774600123456)
+
+2. ПРЕДМЕТ ДОГОВОРА
+   Исполнитель обязуется оказать услуги по подбору оптимальной ипотечной программы, 
+   сопровождению сделки с банком и подготовке необходимого пакета документов.
+   Заказчик обязуется своевременно оплатить данные услуги.
+
+3. ТАРИФ И СТОИМОСТЬ УСЛУГ
+   Выбранный тариф: ${tariff.name}
+   Стоимость услуг: ${tariff.price.toLocaleString('ru-RU')} руб.
+   Порядок оплаты: 100% предоплата в течение 3 банковских дней с даты подписания.
+
+4. ДОПОЛНИТЕЛЬНЫЕ УСЛОВИЯ
+   ${conditions}
+
+5. РЕКВИЗИТЫ ИСПОЛНИТЕЛЯ
+   Адрес: г. Москва, ул. Примерная, д. 1
+   Email: info@ipetrov.ru
+   Телефон: +7 (999) 123-45-67
+   Расчётный счёт: 40802810000000012345 в ПАО Сбербанк
+
+6. ЗАКЛЮЧИТЕЛЬНЫЕ ПОЛОЖЕНИЯ
+   Договор вступает в силу с момента его подписания обеими сторонами.
+   Все споры разрешаются путём переговоров, при недостижении согласия — в суде 
+   по месту нахождения Исполнителя в соответствии с законодательством РФ.
+
+Дата подписания: ${date}
+Подпись Заказчика: ___________________ / ${userName}
+М.П. Исполнителя: ___________________ / ИП Петров А.В.
+      `.trim();
+
+      // Создаём Blob с BOM для корректного отображения кириллицы в Windows
+      const blob = new Blob(['\uFEFF' + contractText], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Договор_Ипотека_${contractId}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      downloadBtn.disabled = false;
+      downloadBtn.textContent = '📄 Скачать договор (TXT)';
+    });
+
+    // Запуск при загрузке
+    init();
+  </script>
+</body>
+</html>
